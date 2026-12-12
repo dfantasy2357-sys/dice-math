@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#121723">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
@@ -10,11 +11,12 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="주사위 연산">
-  <title>주사위 연산 앱 모드</title>
-  <link rel="manifest" href="manifest.webmanifest?v=20260622-speedrun-competition2">
+  <title>CNM 수학주사위 · CNM Dice Master</title>
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="styles.css?v=20260622-speedrun-competition2">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="studio.css">
 </head>
 <body>
   <main class="app-frame theme-basic" id="appFrame">
@@ -27,16 +29,16 @@
         <div class="splash-die die-e">5</div>
       </div>
       <div class="brand-lockup">
-        <p>mental arithmetic dice game</p>
-        <h1>주사위 연산</h1>
+        <p>CNM DICE MASTER</p>
+        <h1>CNM 수학주사위</h1>
       </div>
     </section>
 
     <section class="home screen active" id="home" aria-label="첫 화면">
       <header class="home-header">
         <div>
-          <p class="eyebrow">오늘의 연습</p>
-          <h1>주사위 연산</h1>
+          <img class="brand-mark" src="icon.svg" alt="" width="46" height="46"><p class="eyebrow">CNM DICE MASTER</p>
+          <h1>CNM 수학주사위</h1>
         </div>
         <button class="icon-button" type="button" aria-label="설정" data-settings-open>⚙</button>
       </header>
@@ -70,10 +72,10 @@
             <div class="table-die white die-five">1</div>
           </div>
         </div>
-        <div class="target-chip">목표 45</div>
+        <div class="target-chip">다이스 아레나</div>
       </section>
 
-      <section class="profile-card" aria-label="플레이어 설정">
+      <section class="profile-card" hidden aria-label="플레이어 설정">
         <div class="profile-copy">
           <span>첫 설정</span>
           <strong id="nicknamePreview">닉네임을 정해주세요</strong>
@@ -97,6 +99,11 @@
         </button>
       </section>
 
+      <nav class="studio-menu" aria-label="친구 도전">
+        <button data-action="daily">오늘의 문제</button><button data-action="receive">도전장 받기</button>
+        <button data-action="history">친구에게 도전하기</button><button data-action="recent">최근 도전 기록</button>
+      </nav>
+      <div class="studio-links"><button data-action="help">게임 방법</button><button data-action="account">계정</button><a href="privacy.html">개인정보처리방침</a></div>
       <section class="skin-strip" aria-label="스킨 컬렉션">
         <div class="section-title">
           <h2>스킨</h2>
@@ -110,8 +117,8 @@
           </span>
         </button>
         <div class="reward-status">
-          <strong id="nextRewardProgress">37 / 100</strong>
-          <span id="nextRewardText">다음 스킨까지 63개</span>
+          <strong id="nextRewardProgress">—</strong>
+          <span id="nextRewardText">—</span>
         </div>
         <button class="reward-claim-button" id="skinRewardButton" type="button" hidden>새 스킨 받기</button>
       </section>
@@ -138,7 +145,7 @@
           <div class="unlock-bar" aria-label="온라인 대전 해금 진행도">
             <span id="onlineProgressFill"></span>
           </div>
-          <small class="firebase-status" id="firebaseStatus">Firebase 설정 전 · 목업 모드</small>
+          <small class="firebase-status" id="firebaseStatus">온라인 연결 대기</small>
         </div>
       </section>
 
@@ -202,13 +209,13 @@
           </div>
           <div class="player-row">
             <span class="player-badge">2</span>
-            <strong>번개 계산왕</strong>
+            <strong>—</strong>
             <em>0점</em>
             <small>준비 완료</small>
           </div>
           <div class="player-row">
             <span class="player-badge">3</span>
-            <strong>칠판 마스터</strong>
+            <strong>—</strong>
             <em>0점</em>
             <small>기다리는 중</small>
           </div>
@@ -253,7 +260,7 @@
                 <button type="button" data-op="(">(</button>
                 <button type="button" data-op=")">)</button>
                 <button class="power-op" id="battlePowerOp" type="button" data-op="power">^</button>
-                <button id="battleUndoButton" type="button">↶</button>
+                <button id="battleUndoButton" type="button" title="하나 삭제" aria-label="하나 삭제 (Backspace)"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 5H21V19H9L2 12Z" stroke-linejoin="round"/><path d="m11 9 6 6m0-6-6 6"/></svg></button>
               </section>
               <div class="game-action-row battle-action-row">
                 <button class="clear-expression-button" id="battleClearExpressionButton" type="button">전체 지우기</button>
@@ -285,6 +292,7 @@
           <strong id="battleFinalTitle">축하합니다!</strong>
           <p id="battleFinalMessage">200점에 먼저 도달했어요.</p>
           <ol id="battleFinalList"></ol>
+          <small>친선 대전 · 서버 미검증</small><div class="studio-menu" id="onlineResultTools" hidden><button data-action="onlineShare">내 기록 자랑하기</button><button data-action="onlineChallenge">친구에게 도전장 보내기</button><button data-action="onlineHistory">푼 문제 보기</button></div>
           <button id="battleFinalClose" type="button">온라인 메뉴로</button>
         </div>
       </section>
@@ -329,7 +337,7 @@
           </div>
         </div>
         <div class="speedrun-setting-group" id="speedrunTotalTimeGroup">
-          <span>전체 제한시간</span>
+          <span id="speedrunTotalTimeLabel">전체 제한시간</span>
           <div class="battle-goal-options speedrun-time-options" id="speedrunTimeLimitOptions">
             <button class="active" type="button" data-speedrun-time-limit="300000">5분</button>
             <button type="button" data-speedrun-time-limit="600000">10분</button>
@@ -338,6 +346,9 @@
             <button type="button" data-speedrun-time-limit="1500000">25분</button>
             <button type="button" data-speedrun-time-limit="1800000">30분</button>
           </div>
+          <p class="competitive-rule-info" id="speedrunCompetitiveInfo" hidden>
+            출제 문제는 목표점수 × 2입니다. 마지막까지 목표점수에 도달하지 못하면 최고점자가 승리합니다. 방장이 게임 도중 나가면 게임이 즉시 종료됩니다.
+          </p>
         </div>
         <div class="speedrun-setting-group">
           <span>문제당 제한시간</span>
@@ -347,7 +358,7 @@
           </div>
         </div>
         <div class="speedrun-setting-group">
-          <span>총 문항수</span>
+          <span id="speedrunQuestionLabel">완료 문항수</span>
           <div class="battle-goal-options speedrun-question-options" id="speedrunQuestionOptions">
             <button class="active" type="button" data-speedrun-question-count="5">5문제</button>
             <button type="button" data-speedrun-question-count="10">10문제</button>
@@ -370,10 +381,10 @@
           <button class="sheet-close" id="skinSheetClose" type="button" aria-label="닫기">×</button>
         </header>
         <div class="skin-sheet-summary">
-          <strong id="skinSheetProgress">37 / 100</strong>
-          <span id="skinSheetNextReward">다음 스킨까지 63개</span>
+          <strong id="skinSheetProgress">—</strong>
+          <span id="skinSheetNextReward">—</span>
         </div>
-        <div class="skin-options" id="skinOptions">
+        <div class="skin-options" id="skinOptions"><button class="skin-option" type="button" data-skin="arena" data-unlock="0"><span class="swatch arena"></span><strong>다이스 아레나</strong><small>2.0</small></button><button class="skin-option" type="button" data-skin="classic" data-unlock="0"><span class="swatch classic"></span><strong>클래식 보드게임</strong><small>2.0</small></button><button class="skin-option" type="button" data-skin="world" data-unlock="0"><span class="swatch world"></span><strong>다이스 월드</strong><small>2.0</small></button><button class="skin-option" type="button" data-skin="arcade" data-unlock="0"><span class="swatch arcade"></span><strong>넘버 아케이드</strong><small>2.0</small></button><button class="skin-option" type="button" data-skin="temple" data-unlock="0"><span class="swatch temple"></span><strong>숫자의 신전</strong><small>2.0</small></button>
           <button class="skin-option active" type="button" data-skin="basic" data-unlock="0">
             <span class="swatch basic"></span>
             <strong>기본</strong>
@@ -443,11 +454,11 @@
         <div class="settings-info-list">
           <div>
             <span>문의 / 버그 제보</span>
-            <strong>화면과 상황을 제작자에게 알려주세요.</strong>
+            <a class="support-link" href="https://talk.naver.com/ct/wlchz2c?frm=mnmb&amp;frm=nmb_detail#nafullscreen" target="_blank" rel="noopener noreferrer">네이버 톡톡으로 문의하기</a>
           </div>
           <div>
             <span>데이터 안내</span>
-            <strong>익명 로그인, 닉네임, 게임 진행 데이터만 사용합니다.</strong>
+            <strong>수집·보관 항목은 개인정보처리방침에서 확인하세요.</strong>
           </div>
           <div>
             <span>사용자 ID</span>
@@ -459,10 +470,11 @@
           </div>
           <div>
             <span>버전</span>
-            <strong id="settingsVersion">20260622-speedrun-competition2</strong>
+            <strong id="settingsVersion">2.0.0</strong>
           </div>
         </div>
 
+        <div class="studio-menu"><button data-action="language">한국어 / English</button><button data-action="motion">애니메이션</button><button data-action="help">게임 방법</button><button data-action="account">계정</button></div>
         <button class="settings-reset-button" id="resetDataButton" type="button">데이터 초기화</button>
       </div>
     </section>
@@ -555,11 +567,12 @@
         <button type="button" data-op="(">(</button>
         <button type="button" data-op=")">)</button>
         <button class="power-op" id="gamePowerOp" type="button" data-op="power">^</button>
-        <button id="undoButton" type="button">↶</button>
+        <button id="undoButton" type="button" title="하나 삭제" aria-label="하나 삭제 (Backspace)"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 5H21V19H9L2 12Z" stroke-linejoin="round"/><path d="m11 9 6 6m0-6-6 6"/></svg></button>
       </section>
 
       <div class="game-action-row">
         <button class="clear-expression-button" id="clearExpressionButton" type="button">전체 지우기</button>
+        <button id="localPass" type="button" hidden>패스</button>
         <button class="answer-check-button" id="answerCheckButton" type="button">정답 확인</button>
       </div>
     </section>
@@ -577,7 +590,7 @@
         </header>
         <div class="clear-count">
           <span>클리어</span>
-          <strong id="soloClearCount">37개</strong>
+          <strong id="soloClearCount">—</strong>
         </div>
         <div class="difficulty-cards">
           <button class="difficulty-card active" type="button" data-difficulty="basic">
@@ -601,18 +614,20 @@
     <section class="success-result" id="successResult" aria-label="정답 결과" hidden>
       <div class="result-card">
         <span class="result-kicker" id="resultKicker">정답!</span>
-        <strong class="result-time" id="resultTime">12.48초</strong>
+        <small>개인 기록 · 서버 미검증</small>
+        <strong class="result-time" id="resultTime">—</strong>
         <div class="result-stats">
           <div>
             <span>누적 클리어</span>
-            <strong id="resultClearCount">38개</strong>
+            <strong id="resultClearCount">—</strong>
           </div>
           <div>
             <span>다음 보상</span>
-            <strong id="resultNextReward">38 / 100</strong>
+            <strong id="resultNextReward">—</strong>
           </div>
         </div>
-        <p id="resultMessage">다음 스킨까지 62개 남았어요.</p>
+        <p id="resultMessage"></p>
+        <div id="resultTools" class="studio-menu" hidden><button data-action="share">내 기록 자랑하기</button><button data-action="challenge">친구에게 도전장 보내기</button><button data-action="series">전체 게임 도전</button><button data-action="solved">푼 문제 보기</button></div>
         <button class="result-reward-button" id="resultRewardButton" type="button" hidden>스킨 받기</button>
         <div class="result-actions">
           <button class="result-next" id="resultNextButton" type="button">다음 문제</button>
@@ -644,11 +659,9 @@
     </section>
   </main>
 
-  <script src="https://www.gstatic.com/firebasejs/12.7.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/12.7.0/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/12.7.0/firebase-database-compat.js"></script>
-  <script src="firebase-config.js?v=20260622-speedrun-competition2"></script>
-  <script src="firebase-client.js?v=20260622-speedrun-competition2"></script>
-  <script src="app.js?v=20260622-speedrun-competition2"></script>
+  <dialog id="studioDialog" aria-labelledby="studioTitle"><header><h2 id="studioTitle"></h2><button id="studioClose" aria-label="닫기">×</button></header><div id="studioBody"></div><p id="studioStatus" role="status"></p></dialog>
+  <script src="vendor/firebase-app-compat.js"></script><script src="vendor/firebase-auth-compat.js"></script><script src="vendor/firebase-database-compat.js"></script>
+  <script src="vendor/qrcode.js"></script><script src="firebase-config.js"></script><script src="firebase-client.js"></script>
+  <script src="rules.js"></script><script src="languages.js"></script><script src="videos.js"></script><script src="boot.js"></script>
 </body>
 </html>

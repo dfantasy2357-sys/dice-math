@@ -45,6 +45,9 @@ const speedrunCreateClose = document.querySelector("#speedrunCreateClose");
 const speedrunCreateSubmit = document.querySelector("#speedrunCreateSubmit");
 const speedrunCreateHelp = document.querySelector("#speedrunCreateHelp");
 const speedrunTotalTimeGroup = document.querySelector("#speedrunTotalTimeGroup");
+const speedrunTotalTimeLabel = document.querySelector("#speedrunTotalTimeLabel");
+const speedrunCompetitiveInfo = document.querySelector("#speedrunCompetitiveInfo");
+const speedrunQuestionLabel = document.querySelector("#speedrunQuestionLabel");
 const matchSizeButtons = document.querySelectorAll("[data-match-size]");
 const battleGoalButtons = document.querySelectorAll("[data-score-goal]");
 const roomTimeLimitButtons = document.querySelectorAll("[data-room-time-limit]");
@@ -150,7 +153,7 @@ const rollLayer = document.querySelector("#rollLayer");
 const rollStage = document.querySelector("#rollStage");
 const operatorButtons = document.querySelectorAll("[data-op]");
 
-const APP_BUILD = "20260622-speedrun-competition2";
+const APP_BUILD = "2.0.0";
 const BATTLE_TIME_LIMIT_MS = 120000;
 const DEFAULT_TIME_LIMIT_MS = 120000;
 const SHORT_TIME_LIMIT_MS = 60000;
@@ -192,6 +195,7 @@ const extraBannedNicknamePatterns = [
   /admin|관리자|운영자|cnmmath/i,
 ];
 const skinClasses = [
+  "theme-arena","theme-classic","theme-world","theme-arcade","theme-temple",
   "theme-basic",
   "theme-classroom",
   "theme-box",
@@ -200,6 +204,7 @@ const skinClasses = [
   "theme-dino",
 ];
 const skinNames = {
+  arena:"다이스 아레나",classic:"클래식 보드게임",world:"다이스 월드",arcade:"넘버 아케이드",temple:"숫자의 신전",
   basic: "기본",
   classroom: "칠판",
   box: "종이박스",
@@ -208,10 +213,18 @@ const skinNames = {
   dino: "공룡 연구소",
 };
 const defaultClaimedSkins = ["basic", "classroom", "box"];
-const savedClaimedSkins = JSON.parse(localStorage.getItem("diceMath.claimedSkins") || "null");
-const claimedSkinIds = new Set(savedClaimedSkins || defaultClaimedSkins);
+let savedClaimedSkins;
+try { savedClaimedSkins = JSON.parse(gameStore.getItem("diceMath.claimedSkins")); } catch {}
+function readSoloSkins() {
+  try {
+    const skins = JSON.parse(gameStore.soloGet("diceMath.claimedSkins"));
+    if (Array.isArray(skins)) return skins.filter(skin => Object.hasOwn(skinNames, skin));
+  } catch {}
+  return [];
+}
+const claimedSkinIds = new Set([...defaultClaimedSkins, ...(Array.isArray(savedClaimedSkins) ? savedClaimedSkins : []), ...readSoloSkins()]);
 const progress = {
-  clears: Number(localStorage.getItem("diceMath.clearCount") || 0),
+  clears: Math.max(Number(gameStore.getItem("diceMath.clearCount") || 0), Number(gameStore.soloGet("diceMath.clearCount") || 0)),
   onlineGoal: 100,
 };
 const game = {
@@ -234,17 +247,17 @@ const game = {
   mode: "solo",
 };
 
-let selectedDifficulty = localStorage.getItem("diceMath.difficulty") || "basic";
-let selectedOnlineDifficulty = localStorage.getItem("diceMath.onlineDifficulty") || "basic";
-let selectedSkin = localStorage.getItem("diceMath.skin") || "basic";
-let selectedBattleTargetScore = normalizeBattleTargetScore(localStorage.getItem("diceMath.battleTargetScore") || DEFAULT_BATTLE_TARGET_SCORE);
-let selectedSoloTimeLimit = normalizeSoloTimeLimit(localStorage.getItem("diceMath.soloTimeLimit") || DEFAULT_TIME_LIMIT_MS);
-let selectedRoomTimeLimit = normalizeTimeLimit(localStorage.getItem("diceMath.roomTimeLimit") || DEFAULT_TIME_LIMIT_MS);
-let selectedSpeedrunType = normalizeSpeedrunType(localStorage.getItem("diceMath.speedrunType"));
-let selectedSpeedrunTimeLimit = normalizeSpeedrunTimeLimit(localStorage.getItem("diceMath.speedrunTimeLimit") || DEFAULT_SPEEDRUN_TIME_LIMIT_MS);
-let selectedSpeedrunProblemTimeLimit = normalizeTimeLimit(localStorage.getItem("diceMath.speedrunProblemTimeLimit") || SHORT_TIME_LIMIT_MS);
-let selectedSpeedrunQuestionCount = normalizeSpeedrunQuestionCount(localStorage.getItem("diceMath.speedrunQuestionCount"));
-let soundEnabled = localStorage.getItem("diceMath.soundEnabled") !== "false";
+let selectedDifficulty = gameStore.getItem("diceMath.difficulty") || "basic";
+let selectedOnlineDifficulty = gameStore.getItem("diceMath.onlineDifficulty") || "basic";
+let selectedSkin = gameStore.getItem("diceMath.skin") || "arena";
+let selectedBattleTargetScore = normalizeBattleTargetScore(gameStore.getItem("diceMath.battleTargetScore") || DEFAULT_BATTLE_TARGET_SCORE);
+let selectedSoloTimeLimit = normalizeSoloTimeLimit(gameStore.getItem("diceMath.soloTimeLimit") || DEFAULT_TIME_LIMIT_MS);
+let selectedRoomTimeLimit = normalizeTimeLimit(gameStore.getItem("diceMath.roomTimeLimit") || DEFAULT_TIME_LIMIT_MS);
+let selectedSpeedrunType = normalizeSpeedrunType(gameStore.getItem("diceMath.speedrunType"));
+let selectedSpeedrunTimeLimit = normalizeSpeedrunTimeLimit(gameStore.getItem("diceMath.speedrunTimeLimit") || DEFAULT_SPEEDRUN_TIME_LIMIT_MS);
+let selectedSpeedrunProblemTimeLimit = normalizeTimeLimit(gameStore.getItem("diceMath.speedrunProblemTimeLimit") || SHORT_TIME_LIMIT_MS);
+let selectedSpeedrunQuestionCount = normalizeSpeedrunQuestionCount(gameStore.getItem("diceMath.speedrunQuestionCount"));
+let soundEnabled = gameStore.getItem("diceMath.soundEnabled") !== "false";
 let firebaseUserProfile = null;
 let firebaseProfileReady = false;
 let suppressProfileSave = false;
@@ -295,7 +308,7 @@ const battleState = {
 const firebaseState = {
   ready: false,
   authReady: false,
-  status: "Firebase 설정 전 · 목업 모드",
+  status: "온라인 연결 대기",
 };
 let profileSaveTimerId = null;
 
@@ -364,7 +377,7 @@ rewardLater.addEventListener("click", () => {
 difficultyCards.forEach((button) => {
   button.addEventListener("click", () => {
     selectedDifficulty = button.dataset.difficulty;
-    localStorage.setItem("diceMath.difficulty", selectedDifficulty);
+    gameStore.setItem("diceMath.difficulty", selectedDifficulty);
     renderDifficulty();
     scheduleUserProfileSave();
   });
@@ -372,14 +385,14 @@ difficultyCards.forEach((button) => {
 soloTimeLimitButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedSoloTimeLimit = normalizeSoloTimeLimit(button.dataset.soloTimeLimit);
-    localStorage.setItem("diceMath.soloTimeLimit", String(selectedSoloTimeLimit));
+    gameStore.setItem("diceMath.soloTimeLimit", String(selectedSoloTimeLimit));
     renderSoloTimeLimitOptions();
     scheduleUserProfileSave();
   });
 });
 
 soloButton.addEventListener("click", openSoloSheet);
-onlineButton.addEventListener("click", openOnlineDifficultySheet);
+onlineButton.addEventListener("click", () => gameStore.uid ? openOnlineDifficultySheet() : studioAccount(true));
 onlineBackButton.addEventListener("click", handleOnlineBackClick);
 leaveRoomButton.addEventListener("click", leaveCurrentRoom);
 createRoomButton.addEventListener("click", () => createOnlineRoom("비공개 친구 방", 4, createRoomButton));
@@ -397,7 +410,7 @@ matchSizeButtons.forEach((button) => {
 battleGoalButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedBattleTargetScore = normalizeBattleTargetScore(button.dataset.scoreGoal);
-    localStorage.setItem("diceMath.battleTargetScore", String(selectedBattleTargetScore));
+    gameStore.setItem("diceMath.battleTargetScore", String(selectedBattleTargetScore));
     renderBattleGoalOptions();
     scheduleUserProfileSave();
   });
@@ -405,7 +418,7 @@ battleGoalButtons.forEach((button) => {
 roomTimeLimitButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedRoomTimeLimit = normalizeTimeLimit(button.dataset.roomTimeLimit);
-    localStorage.setItem("diceMath.roomTimeLimit", String(selectedRoomTimeLimit));
+    gameStore.setItem("diceMath.roomTimeLimit", String(selectedRoomTimeLimit));
     renderRoomTimeLimitOptions();
     scheduleUserProfileSave();
   });
@@ -413,28 +426,28 @@ roomTimeLimitButtons.forEach((button) => {
 speedrunTypeButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedSpeedrunType = normalizeSpeedrunType(button.dataset.speedrunType);
-    localStorage.setItem("diceMath.speedrunType", selectedSpeedrunType);
+    gameStore.setItem("diceMath.speedrunType", selectedSpeedrunType);
     renderSpeedrunTypeOptions();
   });
 });
 speedrunTimeLimitButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedSpeedrunTimeLimit = normalizeSpeedrunTimeLimit(button.dataset.speedrunTimeLimit);
-    localStorage.setItem("diceMath.speedrunTimeLimit", String(selectedSpeedrunTimeLimit));
+    gameStore.setItem("diceMath.speedrunTimeLimit", String(selectedSpeedrunTimeLimit));
     renderSpeedrunTimeLimitOptions();
   });
 });
 speedrunProblemTimeLimitButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedSpeedrunProblemTimeLimit = normalizeTimeLimit(button.dataset.speedrunProblemTimeLimit);
-    localStorage.setItem("diceMath.speedrunProblemTimeLimit", String(selectedSpeedrunProblemTimeLimit));
+    gameStore.setItem("diceMath.speedrunProblemTimeLimit", String(selectedSpeedrunProblemTimeLimit));
     renderSpeedrunProblemTimeLimitOptions();
   });
 });
 speedrunQuestionCountButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedSpeedrunQuestionCount = normalizeSpeedrunQuestionCount(button.dataset.speedrunQuestionCount);
-    localStorage.setItem("diceMath.speedrunQuestionCount", String(selectedSpeedrunQuestionCount));
+    gameStore.setItem("diceMath.speedrunQuestionCount", String(selectedSpeedrunQuestionCount));
     renderSpeedrunQuestionCountOptions();
   });
 });
@@ -461,7 +474,7 @@ onlineDifficultyStart.addEventListener("click", () => {
 onlineDifficultyButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedOnlineDifficulty = button.dataset.onlineDifficulty === "power" ? "power" : "basic";
-    localStorage.setItem("diceMath.onlineDifficulty", selectedOnlineDifficulty);
+    gameStore.setItem("diceMath.onlineDifficulty", selectedOnlineDifficulty);
     renderOnlineDifficulty();
     scheduleUserProfileSave();
   });
@@ -473,6 +486,26 @@ gameBackButton.addEventListener("click", openHome);
 answerCheckButton.addEventListener("click", checkAnswer);
 clearExpressionButton.addEventListener("click", clearExpression);
 undoButton.addEventListener("click", undo);
+// Some mobile browsers zoom when a tap replaces or disables its own target.
+// Consume only a stationary single-finger tap and dispatch its action once.
+for (const control of [diceTray, battleDiceTray, undoButton, battleUndoButton,
+  clearExpressionButton, battleClearExpressionButton]) {
+  let start = null;
+  control.addEventListener("touchstart", event => {
+    start = event.touches.length === 1 ? event.touches[0] : null;
+  }, { passive: true });
+  control.addEventListener("touchcancel", () => { start = null; });
+  control.addEventListener("touchend", event => {
+    const first = start;
+    start = null;
+    const end = event.changedTouches[0];
+    if (!first || !end || first.identifier !== end.identifier || event.touches.length ||
+        !event.cancelable || Math.hypot(end.clientX - first.clientX, end.clientY - first.clientY) > 10) return;
+    event.preventDefault();
+    const button = event.target.closest("button");
+    if (button && control.contains(button) && !button.disabled) button.click();
+  }, { passive: false });
+}
 battleAnswerCheckButton.addEventListener("click", checkAnswer);
 battleClearExpressionButton.addEventListener("click", clearExpression);
 battlePassButton.addEventListener("click", handleSpeedrunPass);
@@ -518,7 +551,7 @@ previewDice.forEach((die) => {
   die.addEventListener("dragstart", (event) => event.preventDefault());
 });
 
-window.setTimeout(applyPreviewFromUrl, 0);
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") syncFirebaseRoundClock();
 });
@@ -610,11 +643,13 @@ function createId(prefix) {
 }
 
 function applySkin(skin, options = {}) {
+  if (!Object.hasOwn(skinNames, skin)) skin = "arena";
   selectedSkin = skin;
-  localStorage.setItem("diceMath.skin", skin);
+  gameStore.setItem("diceMath.skin", skin);
   skinButtons.forEach((item) => item.classList.remove("active"));
   document.querySelector(`[data-skin="${skin}"]`)?.classList.add("active");
   currentSkinName.textContent = skinNames[skin] || "기본";
+  document.querySelector(".target-chip").textContent = skinNames[skin];
   currentSkinSwatch.className = `swatch ${skin}`;
   appFrame.classList.remove(...skinClasses);
   appFrame.classList.add(`theme-${skin}`);
@@ -623,8 +658,14 @@ function applySkin(skin, options = {}) {
 }
 
 function claimSkin(skin) {
+  const threshold = Number(document.querySelector('[data-skin="' + skin + '"]')?.dataset.unlock || 0);
+  if (Number(gameStore.soloGet("diceMath.clearCount")) >= threshold) {
+    const solo = new Set(readSoloSkins());
+    solo.add(skin);
+    gameStore.soloSet("diceMath.claimedSkins", JSON.stringify([...solo]));
+  }
   claimedSkinIds.add(skin);
-  localStorage.setItem("diceMath.claimedSkins", JSON.stringify([...claimedSkinIds]));
+  gameStore.setItem("diceMath.claimedSkins", JSON.stringify([...claimedSkinIds]));
   scheduleUserProfileSave();
 }
 
@@ -648,7 +689,7 @@ function renderProgress() {
   skinButtons.forEach((button) => {
     const unlockAt = Number(button.dataset.unlock || 0);
     const isLocked = progress.clears < unlockAt;
-    const isClaimed = claimedSkinIds.has(button.dataset.skin);
+    const isClaimed = unlockAt === 0 || claimedSkinIds.has(button.dataset.skin);
     button.classList.toggle("locked", isLocked);
     button.classList.toggle("unclaimed", !isLocked && !isClaimed);
     button.disabled = isLocked;
@@ -684,6 +725,7 @@ function renderOnlineProgress(onlineRatio = Math.min(progress.clears / progress.
 }
 
 async function initFirebaseConnection() {
+  if (!gameStore.uid) {firebaseState.status="비회원 · 기기 개인 기록"; renderOnlineProgress(); return;}
   if (!window.diceFirebase) {
     firebaseState.ready = false;
     firebaseState.status = "Firebase SDK 없음 · 목업 모드";
@@ -701,7 +743,7 @@ async function initFirebaseConnection() {
   } else if (result.enabled) {
     firebaseState.status = "Firebase 로그인됨 · DB URL 필요";
   } else {
-    firebaseState.status = "Firebase 설정 전 · 목업 모드";
+    firebaseState.status = "온라인 연결 대기";
   }
   renderOnlineProgress();
 }
@@ -736,9 +778,8 @@ function applyUserProfile(profile = {}) {
   nicknameInput.value = profile.nickname || nicknameInput.value || "";
   settingsNicknameInput.value = nicknameInput.value;
   nicknamePreview.textContent = nicknameInput.value || "닉네임을 정해주세요";
-  progress.clears = Math.max(0, Number(profile.clearCount || 0));
+  progress.clears = Math.max(progress.clears, Number(profile.clearCount) || 0);
 
-  claimedSkinIds.clear();
   const remoteSkins = profile.claimedSkins || {};
   Object.entries(remoteSkins).forEach(([skin, enabled]) => {
     if (enabled) claimedSkinIds.add(skin);
@@ -753,17 +794,17 @@ function applyUserProfile(profile = {}) {
   selectedSoloTimeLimit = normalizeSoloTimeLimit(profile.soloTimeLimit ?? DEFAULT_TIME_LIMIT_MS);
   selectedRoomTimeLimit = normalizeTimeLimit(profile.roomTimeLimit || DEFAULT_TIME_LIMIT_MS);
   soundEnabled = profile.soundEnabled !== false;
-  selectedSkin = skinClasses.includes(`theme-${profile.selectedSkin}`) ? profile.selectedSkin : "basic";
+  selectedSkin = Object.hasOwn(skinNames, profile.selectedSkin) ? profile.selectedSkin : selectedSkin;
 
-  localStorage.setItem("diceMath.clearCount", String(progress.clears));
-  localStorage.setItem("diceMath.claimedSkins", JSON.stringify([...claimedSkinIds]));
-  localStorage.setItem("diceMath.difficulty", selectedDifficulty);
-  localStorage.setItem("diceMath.onlineDifficulty", selectedOnlineDifficulty);
-  localStorage.setItem("diceMath.battleTargetScore", String(selectedBattleTargetScore));
-  localStorage.setItem("diceMath.soloTimeLimit", String(selectedSoloTimeLimit));
-  localStorage.setItem("diceMath.roomTimeLimit", String(selectedRoomTimeLimit));
-  localStorage.setItem("diceMath.soundEnabled", String(soundEnabled));
-  localStorage.setItem("diceMath.skin", selectedSkin);
+  gameStore.setItem("diceMath.clearCount", String(progress.clears));
+  gameStore.setItem("diceMath.claimedSkins", JSON.stringify([...claimedSkinIds]));
+  gameStore.setItem("diceMath.difficulty", selectedDifficulty);
+  gameStore.setItem("diceMath.onlineDifficulty", selectedOnlineDifficulty);
+  gameStore.setItem("diceMath.battleTargetScore", String(selectedBattleTargetScore));
+  gameStore.setItem("diceMath.soloTimeLimit", String(selectedSoloTimeLimit));
+  gameStore.setItem("diceMath.roomTimeLimit", String(selectedRoomTimeLimit));
+  gameStore.setItem("diceMath.soundEnabled", String(soundEnabled));
+  gameStore.setItem("diceMath.skin", selectedSkin);
 
   applySkin(selectedSkin, { closeSheet: false, skipProfileSave: true });
   renderProgress();
@@ -782,7 +823,10 @@ async function loadFirebaseUserProfile() {
 
   try {
     const profile = await window.diceFirebase.ensureUserProfile(getLocalUserProfile());
+    if (gameStore.auth?.currentUser?.uid !== profile.uid) return;
+    const activeDifficulty=game.mode==="solo" && gameScreen.classList.contains("active") ? selectedDifficulty : null;
     applyUserProfile(profile);
+    if(activeDifficulty){selectedDifficulty=activeDifficulty;renderDifficulty();}
   } catch (error) {
     console.warn("Firebase 사용자 정보 불러오기 실패:", error);
   }
@@ -912,7 +956,7 @@ function handleSettingsNicknameInput() {
 
 function toggleSoundSetting() {
   soundEnabled = !soundEnabled;
-  localStorage.setItem("diceMath.soundEnabled", String(soundEnabled));
+  gameStore.setItem("diceMath.soundEnabled", String(soundEnabled));
   renderSettings();
   scheduleUserProfileSave();
 }
@@ -920,22 +964,24 @@ function toggleSoundSetting() {
 function resetLocalData() {
   if (!window.confirm("클리어 수와 스킨 보상을 초기화할까요?")) return;
 
-  Object.keys(localStorage)
-    .filter((key) => key.startsWith("diceMath:record:"))
-    .forEach((key) => localStorage.removeItem(key));
+  gameStore.keys()
+    .filter((key) => key.startsWith("diceMath:record:") || key.startsWith("run/") || key.startsWith("soloRun/") || key==="recent")
+    .forEach((key) => gameStore.removeItem(key));
+  gameStore.soloSet("diceMath.clearCount", "0");
+  gameStore.soloSet("diceMath.claimedSkins", "[]");
   progress.clears = 0;
-  localStorage.setItem("diceMath.clearCount", "0");
+  gameStore.setItem("diceMath.clearCount", "0");
   claimedSkinIds.clear();
   defaultClaimedSkins.forEach((skin) => claimedSkinIds.add(skin));
-  localStorage.setItem("diceMath.claimedSkins", JSON.stringify([...claimedSkinIds]));
+  gameStore.setItem("diceMath.claimedSkins", JSON.stringify([...claimedSkinIds]));
   selectedDifficulty = "basic";
   selectedOnlineDifficulty = "basic";
   selectedBattleTargetScore = DEFAULT_BATTLE_TARGET_SCORE;
   soundEnabled = true;
-  localStorage.setItem("diceMath.difficulty", selectedDifficulty);
-  localStorage.setItem("diceMath.onlineDifficulty", selectedOnlineDifficulty);
-  localStorage.setItem("diceMath.battleTargetScore", String(selectedBattleTargetScore));
-  localStorage.setItem("diceMath.soundEnabled", "true");
+  gameStore.setItem("diceMath.difficulty", selectedDifficulty);
+  gameStore.setItem("diceMath.onlineDifficulty", selectedOnlineDifficulty);
+  gameStore.setItem("diceMath.battleTargetScore", String(selectedBattleTargetScore));
+  gameStore.setItem("diceMath.soundEnabled", "true");
   applySkin("basic", { closeSheet: false });
   renderDifficulty();
   renderOnlineDifficulty();
@@ -1021,10 +1067,26 @@ function renderSpeedrunTypeOptions() {
     button.classList.toggle("active", normalizeSpeedrunType(button.dataset.speedrunType) === selectedSpeedrunType);
   });
   const isCompetitive = selectedSpeedrunType === SPEEDRUN_TYPE_COMPETITIVE;
-  if (speedrunTotalTimeGroup) speedrunTotalTimeGroup.hidden = isCompetitive;
+  if (speedrunTotalTimeGroup) {
+    speedrunTotalTimeGroup.classList.remove("disabled-setting");
+    if (speedrunTotalTimeLabel) speedrunTotalTimeLabel.hidden = isCompetitive;
+    const timeOptions = document.querySelector("#speedrunTimeLimitOptions");
+    if (timeOptions) timeOptions.hidden = isCompetitive;
+    if (speedrunCompetitiveInfo) speedrunCompetitiveInfo.hidden = !isCompetitive;
+    speedrunTimeLimitButtons.forEach((button) => {
+      button.disabled = isCompetitive;
+    });
+  }
+  if (speedrunQuestionLabel) {
+    speedrunQuestionLabel.textContent = isCompetitive ? "승리 점수" : "완료 문항수";
+  }
+  speedrunQuestionCountButtons.forEach((button) => {
+    const count = normalizeSpeedrunQuestionCount(button.dataset.speedrunQuestionCount);
+    button.textContent = isCompetitive ? `${count}점` : `${count}문제`;
+  });
   if (speedrunCreateHelp) {
     speedrunCreateHelp.textContent = isCompetitive
-      ? "모두 같은 문제를 풀며 최초 정답자만 1점을 얻습니다. 전원이 패스하면 다음 문제로 넘어갑니다."
+      ? "모두 같은 문제를 풀며 최초 정답자만 1점을 얻습니다. 선택한 점수에 먼저 도달하면 승리합니다."
       : "각자 문제를 풀고 정해진 문항을 먼저 완료하면 완주입니다.";
   }
 }
@@ -1042,8 +1104,8 @@ function renderSpeedrunQuestionCountOptions() {
 }
 
 function openSoloSheet() {
-  selectedDifficulty = localStorage.getItem("diceMath.difficulty") || "basic";
-  selectedSoloTimeLimit = normalizeSoloTimeLimit(localStorage.getItem("diceMath.soloTimeLimit") ?? selectedSoloTimeLimit);
+  selectedDifficulty = gameStore.getItem("diceMath.difficulty") || "basic";
+  selectedSoloTimeLimit = normalizeSoloTimeLimit(gameStore.getItem("diceMath.soloTimeLimit") ?? selectedSoloTimeLimit);
   renderDifficulty();
   renderSoloTimeLimitOptions();
   soloSheet.hidden = false;
@@ -1076,7 +1138,8 @@ function closeSpeedrunCreateSheet() {
   speedrunCreateSheet.hidden = true;
 }
 
-function openOnlineDifficultySheet() {
+async function openOnlineDifficultySheet() {
+  if (!await registerOnlineVisit()) return;
   if (blockInvalidNicknameEntry()) return;
   renderOnlineDifficulty();
   onlineDifficultySheet.hidden = false;
@@ -1108,8 +1171,7 @@ async function createOnlineRoom(mode, playerCount, sourceButton) {
   await firebaseInitPromise;
 
   if (!firebaseState.ready || !window.diceFirebase?.isEnabled()) {
-    openBattleLobby(mode, playerCount);
-    battleRuleNote.textContent = `${getBattleRuleNote(mode)} · 목업 방`;
+    battleRuleNote.textContent = "온라인 연결을 확인해 주세요.";
     return;
   }
 
@@ -1132,8 +1194,7 @@ async function createOnlineRoom(mode, playerCount, sourceButton) {
     battleRuleNote.textContent = `${getBattleRuleNote(mode)} · Firebase 방 생성됨`;
   } catch (error) {
     console.warn("Firebase 방 생성 실패:", error);
-    openBattleLobby(mode, playerCount);
-    battleRuleNote.textContent = `${getBattleRuleNote(mode)} · Firebase 실패, 목업 방`;
+    battleRuleNote.textContent = "방을 만들 수 없어요. 연결을 확인해 주세요.";
   } finally {
     clearButtonBusy(sourceButton);
   }
@@ -1213,8 +1274,7 @@ async function joinOnlineRoom(code) {
   await firebaseInitPromise;
 
   if (!firebaseState.ready || !window.diceFirebase?.isEnabled()) {
-    openBattleLobby("코드 참가 방", 4, code, { isHost: false });
-    battleRuleNote.textContent = `${getBattleRuleNote("코드 참가 방")} · 목업 방`;
+    battleRuleNote.textContent = "온라인 연결을 확인해 주세요.";
     return;
   }
 
@@ -1303,9 +1363,10 @@ function cleanLocalNickname(value) {
   return cleaned;
 }
 
+const originalButtonNodes=new WeakMap();
 function setButtonBusy(button, label) {
   if (!button) return;
-  button.dataset.originalHtml = button.innerHTML;
+  if(!originalButtonNodes.has(button))originalButtonNodes.set(button,[...button.childNodes]);
   button.disabled = true;
   button.textContent = label;
 }
@@ -1313,9 +1374,9 @@ function setButtonBusy(button, label) {
 function clearButtonBusy(button) {
   if (!button) return;
   button.disabled = false;
-  if (button.dataset.originalHtml) {
-    button.innerHTML = button.dataset.originalHtml;
-    delete button.dataset.originalHtml;
+  if(originalButtonNodes.has(button)){
+    button.replaceChildren(...originalButtonNodes.get(button));
+    originalButtonNodes.delete(button);
   }
 }
 
@@ -1350,6 +1411,7 @@ function handleOnlineBackClick() {
 }
 
 function openBattleLobby(mode, playerCount = 4, roomCode = createRoomCode(), options = {}) {
+  onlineRows=[];onlineWhole=null;
   clearRoomSubscription();
   clearBattleTimers();
   battleState.roomMode = mode;
@@ -2142,11 +2204,13 @@ async function handleSpeedrunCorrectAnswer(time, expression) {
   renderGame();
 
   try {
+    const captured=onlineCapture(getSpeedrunProblemElapsedMs(me),expression);
     await window.diceFirebase.submitSpeedrunSolve(battleState.firebaseRoomCode, {
       problemIndex: Number(me.currentIndex || 0),
       expression,
       elapsed: time,
     });
+    onlineRemember(captured);
   } catch (error) {
     console.warn("스피드런 정답 저장 실패:", error);
     setFeedback("정답 처리 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.", "error");
@@ -2301,8 +2365,9 @@ function enterCompetitiveSpeedrunRound(room, currentPlayer) {
 function renderCompetitiveCurrentProblem(room, currentPlayer = getCurrentBattlePlayer()) {
   const problemSet = getSpeedrunProblemSet(room);
   const currentIndex = Number(room.currentIndex || 0);
-  const questionCount = getSpeedrunQuestionCount(room);
-  const problem = problemSet[currentIndex];
+  const targetScore = getSpeedrunQuestionCount(room);
+  const problem = normalizeFirebaseProblem(room.currentProblem)
+    || problemSet[currentIndex % Math.max(1, problemSet.length)];
   if (!problem) return;
   battleState.competitiveNoticeKey = null;
 
@@ -2320,11 +2385,11 @@ function renderCompetitiveCurrentProblem(room, currentPlayer = getCurrentBattleP
   setBattleInputEnabled(!hasPassed && !claimExists);
   battlePassButton.disabled = hasPassed || claimExists;
   onlineReadyButton.disabled = true;
-  onlineReadyButton.textContent = `${currentIndex + 1}/${questionCount} 문제`;
+  onlineReadyButton.textContent = `목표 ${targetScore}점`;
   setFeedback(
     hasPassed
       ? "패스했습니다. 다른 참가자를 기다리는 중입니다."
-      : `공동 문제 ${currentIndex + 1}/${questionCount} · 가장 먼저 맞히면 1점입니다.`,
+      : `경쟁 ${currentIndex + 1}라운드 · 가장 먼저 맞히면 1점 · 목표 ${targetScore}점`,
     hasPassed ? "" : "success"
   );
   updateCompetitiveClockDisplay(room);
@@ -2332,10 +2397,10 @@ function renderCompetitiveCurrentProblem(room, currentPlayer = getCurrentBattleP
 
 function updateCompetitiveClockDisplay(room = battleState.firebaseRoomSnapshot || {}) {
   const currentIndex = Number(room.currentIndex || 0);
-  const questionCount = getSpeedrunQuestionCount(room);
+  const targetScore = getSpeedrunQuestionCount(room);
   const limit = getSpeedrunProblemTimeLimitMs(room);
   const remaining = Math.max(0, limit - getCompetitiveProblemElapsedMs(room));
-  if (battleTimeLimitLabel) battleTimeLimitLabel.textContent = `문제 ${Math.min(currentIndex + 1, questionCount)}/${questionCount}`;
+  if (battleTimeLimitLabel) battleTimeLimitLabel.textContent = `${currentIndex + 1}라운드 · 목표 ${targetScore}점`;
   battleElapsed.textContent = `남은 ${formatDurationClock(remaining)}`;
 }
 
@@ -2462,11 +2527,13 @@ async function handleCompetitiveCorrectAnswer(time, expression) {
   setFeedback("정답 확인 중입니다. 최초 정답 여부를 기다려 주세요.");
 
   try {
+    const captured=onlineCapture(time,expression);
     const result = await window.diceFirebase.submitCompetitiveSolve(battleState.firebaseRoomCode, {
       roundIndex: currentIndex,
       expression,
       elapsed: time,
     });
+    onlineRemember(captured);
     setFeedback(
       result.wonClaim ? "최초 정답 후보로 등록되었습니다." : "다른 참가자가 먼저 정답을 제출했습니다.",
       result.wonClaim ? "success" : ""
@@ -2514,7 +2581,7 @@ function enterSpeedrunFinal(room) {
   battleResultKicker.textContent = "스피드런 결과";
   battleResultTitle.textContent = "최종 순위";
   battleResultMeta.textContent = isCompetitiveSpeedrun(room)
-    ? `총 ${getSpeedrunQuestionCount(room)}문제 · 최초 정답 횟수순입니다.`
+    ? `최대 ${getSpeedrunQuestionCount(room) * 2}문제 · 목표점수 미달 시 최고점자가 승리합니다.`
     : `정답 ${getSpeedrunQuestionCount(room)}개 완주자는 시간순, 미완주자는 정답 수순입니다.`;
   renderSpeedrunResultList(finalResults);
   showSpeedrunFinalModal(finalResults, room);
@@ -2595,11 +2662,12 @@ function renderSpeedrunResultList(results) {
 }
 
 function showSpeedrunFinalModal(results, room) {
+  onlineFinal(room);
   battleFinalModal.hidden = false;
   const winner = results[0];
   battleFinalTitle.textContent = winner ? `${winner.name} 우승!` : "스피드런 종료";
   battleFinalMessage.textContent = isCompetitiveSpeedrun(room)
-    ? `총 ${getSpeedrunQuestionCount(room)}문제 경쟁이 종료되었습니다.`
+    ? `${getSpeedrunQuestionCount(room)}점 선취 또는 최대 ${getSpeedrunQuestionCount(room) * 2}문제 진행으로 경쟁이 종료되었습니다.`
     : `${formatMinutes(room.timeLimit || battleState.timeLimit)}분 대회가 종료되었습니다.`;
   battleFinalList.replaceChildren(
     ...results.map((player) => {
@@ -3004,6 +3072,7 @@ function getBattleFinalStandings(source = battleState.players) {
 }
 
 function showBattleFinalModal(standings, targetScore = battleState.targetScore) {
+  onlineFinal(battleState.firebaseRoomSnapshot);
   const winner = standings[0];
   battleFinalTitle.textContent = winner ? `${winner.name} 우승!` : "축하합니다!";
   battleFinalMessage.textContent = `${targetScore}점에 먼저 도달해서 게임이 종료되었습니다.`;
@@ -3098,7 +3167,7 @@ function getBattleRuleNote(mode) {
     const problemSeconds = Math.round(normalizeTimeLimit(room.problemTimeLimit || selectedSpeedrunProblemTimeLimit) / 1000);
     const questionCount = getSpeedrunQuestionCount(room);
     return isCompetitiveSpeedrun(room)
-      ? `경쟁 스피드런 · 문제당 ${problemSeconds}초 · 총 ${questionCount}문제 · 최초 정답 1점 · 전원 패스 시 다음 문제 · 2~${SPEEDRUN_PLAYER_LIMIT}명`
+      ? `경쟁 스피드런 · 문제당 ${problemSeconds}초 · ${questionCount}점 먼저 획득 · 최초 정답 1점 · 전원 패스 시 다음 문제 · 2~${SPEEDRUN_PLAYER_LIMIT}명`
       : `${formatMinutes(battleState.timeLimit || selectedSpeedrunTimeLimit)}분 개인 완주 · 문제당 ${problemSeconds}초 · 정답 ${questionCount}개 목표 · 패스 가능 · 2~${SPEEDRUN_PLAYER_LIMIT}명`;
   }
 
@@ -3616,6 +3685,7 @@ function openGameScreen() {
 }
 
 function openHome() {
+  if (window.studioEnd) studioEnd();
   void leaveFirebaseRoomIfNeeded();
   closeSoloSheet();
   closeSettingsSheet();
@@ -3637,13 +3707,13 @@ function startRound() {
   stopTimer();
   clearCountdown();
   clearRoll();
-  const problem = createSolvableProblem();
+  const problem = studioRoundProblem() || createSolvableProblem();
   applyProblemToGame(problem, "solo");
-  game.timeLimit = selectedSoloTimeLimit;
+  game.timeLimit = studioRoundLimit() ?? selectedSoloTimeLimit;
   gameTimer.textContent = "00.00";
   setFeedback("카운트다운 후 숫자가 공개됩니다.");
   renderGame();
-  beginCountdown();
+  if (studioFastReveal()) { revealRound(); } else { beginCountdown(); }
 }
 
 function applyProblemToGame(problem, mode) {
@@ -3667,12 +3737,12 @@ function applyProblemToGame(problem, mode) {
   game.elapsed = 0;
 }
 
-function createSolvableProblem() {
+function createSolvableProblem(roll = randomInt) {
   for (let attempt = 0; attempt < 300; attempt += 1) {
-    const tens = randomInt(1, 6) * 10;
-    const ones = randomInt(1, 6);
+    const tens = roll(1, 6) * 10;
+    const ones = roll(1, 6);
     const target = tens + ones;
-    const dice = Array.from({ length: 5 }, () => randomInt(1, 6));
+    const dice = Array.from({ length: 5 }, () => roll(1, 6));
     if (canSolveWithBasicOps(dice, target)) {
       return { tens, ones, target, dice };
     }
@@ -3839,6 +3909,7 @@ function getAllGameUis() {
 }
 
 function renderGame() {
+  if (window.studioGuideStep) queueMicrotask(studioGuideStep);
   const ui = getGameUi();
   ui.felt?.classList.toggle("revealed", game.isRevealed);
   ui.tensDie.textContent = game.isRevealed ? game.tens : "?";
@@ -4044,6 +4115,7 @@ function addDieToExpression(dieId) {
 
 function addOperator(value) {
   if (!game.isRevealed || game.isSolved) return;
+  if (game.tokens.length >= 56) return;
   if (!canPlaceOperator(value)) {
     setFeedback("지수는 지수 포함 난이도에서 사용할 수 있습니다.", "error");
     return;
@@ -4191,6 +4263,9 @@ function releaseDiceFromToken(token) {
 function checkAnswer() {
   if (!game.isRevealed || game.isSolved) return;
 
+  if(game.mode==="solo" && game.startedAt && (studioClock() || (game.timeLimit>0 && performance.now()-game.startedAt>=game.timeLimit))) {
+    if(!game.isSolved)updateTimer();return;
+  }
   const validation = validateExpression();
   if (!validation.ok) {
     setFeedback(validation.message, "error");
@@ -4222,6 +4297,7 @@ function checkAnswer() {
         ? getCompetitiveProblemElapsedMs()
         : getSpeedrunElapsedMs()
     : stopTimer();
+  if (game.isSolved) return;
   const expression = stringifyTokens(game.tokens);
   if (game.mode === "speedrun") {
     handleSpeedrunCorrectAnswer(time, expression);
@@ -4261,7 +4337,9 @@ async function handleBattleCorrectAnswer(time, expression) {
 
   if (battleState.firebaseRoomCode && firebaseState.ready && window.diceFirebase?.isEnabled()) {
     try {
+      const captured=onlineCapture(time,expression);
       await window.diceFirebase.submitAnswer(battleState.firebaseRoomCode, { expression, time });
+      onlineRemember(captured);
     } catch (error) {
       console.warn("Firebase 제출 상태 저장 실패:", error);
       setFeedback("제출은 완료했지만 온라인 상태 저장에 실패했습니다.", "error");
@@ -4319,16 +4397,7 @@ function validateSyntax() {
   return { ok: true };
 }
 
-function evaluateTokens(tokens) {
-  const source = tokens.map((token) => {
-    if (token.type === "operator") return token.value === "^" ? "**" : token.value;
-    if (token.power) return `(${token.value}**${token.power.value})`;
-    return String(token.value);
-  }).join("");
-
-  if (!/^[\d+\-*/().\s*]+$/.test(source)) throw new Error("Invalid expression");
-  return Function(`"use strict"; return (${source});`)();
-}
+function evaluateTokens(tokens) { return CnmRules.evaluate(tokens); }
 
 function stringifyTokens(tokens) {
   return tokens.map((token) => {
@@ -4441,6 +4510,7 @@ function clamp(value, min, max) {
 }
 
 function revealRound() {
+  studioOnReveal();
   game.isRevealed = true;
   game.elapsed = 0;
   game.startedAt = null;
@@ -4483,12 +4553,14 @@ function stopTimer() {
 
 function updateTimer() {
   if (!game.startedAt) return;
+  if(studioClock())return;
   const elapsed = performance.now() - game.startedAt;
   const limit = game.mode === "solo" ? normalizeSoloTimeLimit(game.timeLimit) : elapsed;
   game.elapsed = game.mode === "solo" && limit > 0 ? Math.min(elapsed, limit) : elapsed;
   gameTimer.textContent = formatTime(game.elapsed);
+  gameTimer.classList.toggle("time-low",limit > 0 && limit - game.elapsed <= 10000);
   if (game.mode === "solo" && limit > 0 && elapsed >= limit) {
-    handleSoloTimeout();
+    if(current?.kind==="speedrun")passLocal();else handleSoloTimeout();
   }
 }
 
@@ -4546,15 +4618,14 @@ function problemKey() {
 }
 
 function getBestRecord() {
-  const raw = localStorage.getItem(problemKey());
-  return raw ? JSON.parse(raw) : null;
+  try {return JSON.parse(gameStore.getItem(problemKey()));} catch {return null;}
 }
 
 function saveRecord(time, expression) {
   const key = problemKey();
   const current = getBestRecord();
   if (current && current.time <= time) return false;
-  localStorage.setItem(key, JSON.stringify({ time, expression, savedAt: new Date().toISOString() }));
+  gameStore.setItem(key, JSON.stringify({ time, expression, savedAt: new Date().toISOString() }));
   return true;
 }
 
@@ -4565,8 +4636,10 @@ function setFeedback(message, tone = "") {
 }
 
 function handleCorrectAnswer(time) {
+  if (studioSolved(time)) return;
+  gameStore.soloSet("diceMath.clearCount", String(Number(gameStore.soloGet("diceMath.clearCount") || 0) + 1));
   progress.clears += 1;
-  localStorage.setItem("diceMath.clearCount", String(progress.clears));
+  gameStore.setItem("diceMath.clearCount", String(progress.clears));
   renderProgress();
   scheduleUserProfileSave();
   playSuccessSound();
@@ -4586,6 +4659,7 @@ function openSuccessResult(time) {
 }
 
 function openTimeoutResult(time) {
+  studioTimeout();
   const rewardStatus = getNextRewardStatus();
 
   if (resultKicker) resultKicker.textContent = "시간초과 입니다.";

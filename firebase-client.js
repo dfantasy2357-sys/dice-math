@@ -7,15 +7,9 @@
 
   function createRoomCode() {
     return Array.from({ length: 6 }, () => (
-      roomCodeChars[Math.floor(Math.random() * roomCodeChars.length)]
+      roomCodeChars[crypto.getRandomValues(new Uint8Array(1))[0] % roomCodeChars.length]
     )).join("");
   }
-
-  function createPublicId() {
-    return `cnm-${String(Math.floor(Math.random() * 1000000)).padStart(6, "0")}`;
-  }
-
-  const inactiveUserMaxAgeMs = 30 * 24 * 60 * 60 * 1000;
 
   function normalizeTimeLimit(value) {
     return Number(value) === 60000 ? 60000 : onlineTimeLimitMs;
@@ -42,8 +36,6 @@
     const targetScore = Math.min(500, Math.max(100, Number(profile.battleTargetScore || 200)));
     return {
       nickname: cleanNickname(profile.nickname),
-      clearCount: Math.max(0, Number(profile.clearCount || 0)),
-      claimedSkins: profile.claimedSkins && typeof profile.claimedSkins === "object" ? profile.claimedSkins : { basic: true, classroom: true, box: true },
       selectedSkin: String(profile.selectedSkin || "basic"),
       selectedDifficulty: profile.selectedDifficulty === "power" ? "power" : "basic",
       selectedOnlineDifficulty: profile.selectedOnlineDifficulty === "power" ? "power" : "basic",
@@ -109,8 +101,10 @@
     auth: null,
     database: null,
     serverTimeOffset: 0,
+    disconnectRoomCode: "",
+    disconnectOperations: [],
     async init() {
-      if (!hasFirebaseSdk || !hasConfig) return { enabled: false, reason: "not-configured" };
+      if (!hasFirebaseSdk || !hasConfig || !gameStore.auth?.currentUser) return { enabled: false, reason: "not-configured" };
 
       try {
         this.app = window.firebase.apps.length
@@ -123,8 +117,7 @@
             this.serverTimeOffset = Number(snapshot.val() || 0);
           });
         }
-        const credential = await this.auth.signInAnonymously();
-        this.user = credential.user;
+        this.user = this.auth.currentUser;
         this.enabled = true;
         return {
           enabled: true,
@@ -150,100 +143,64 @@
     getServerNow() {
       return Date.now() + Number(this.serverTimeOffset || 0);
     },
-    async reservePublicId(uid) {
-      for (let attempt = 0; attempt < 30; attempt += 1) {
-        const publicId = createPublicId();
-        const publicRef = this.database.ref(`publicUsers/${publicId}`);
-        const result = await publicRef.transaction((current) => (
-          current ? current : { uid, createdAt: Date.now(), updatedAt: Date.now() }
-        ));
-        if (result.committed && result.snapshot.val()?.uid === uid) {
-          return publicId;
-        }
+    async cancelRoomDisconnect(code = "") {
+      const normalizedCode = String(code || "").trim().toUpperCase();
+      if (normalizedCode && this.disconnectRoomCode && normalizedCode !== this.disconnectRoomCode) return;
+
+      const operations = [...this.disconnectOperations];
+      this.disconnectOperations = [];
+      this.disconnectRoomCode = "";
+      await Promise.all(operations.map((operation) => operation.cancel().catch(() => null)));
+    },
+    async armRoomDisconnect(code, room = null) {
+      requireDatabase(this);
+
+      const normalizedCode = String(code || "").trim().toUpperCase();
+      const uid = this.getUid();
+      await this.cancelRoomDisconnect();
+
+      const currentRoom = room || (await this.database.ref(`rooms/${normalizedCode}`).once("value")).val();
+      if (!currentRoom?.players?.[uid]) return;
+
+      const operations = [];
+      const userRoomOperation = this.database.ref(`userRooms/${uid}/${normalizedCode}`).onDisconnect();
+      await userRoomOperation.remove();
+      operations.push(userRoomOperation);
+
+      if (currentRoom.hostUid === uid) {
+        const roomOperation = this.database.ref(`rooms/${normalizedCode}`).onDisconnect();
+        await roomOperation.remove();
+        operations.push(roomOperation);
+      } else {
+        const removal=this.database.ref("rooms/"+normalizedCode+"/players/"+uid).onDisconnect();
+        await removal.remove();
+        operations.push(removal);
       }
 
-      throw Object.assign(new Error("사용자 ID를 만들지 못했습니다."), { code: "public-id-failed" });
+      this.disconnectRoomCode = normalizedCode;
+      this.disconnectOperations = operations;
     },
     async ensureUserProfile(defaultProfile = {}) {
       requireDatabase(this);
-
       const uid = this.getUid();
-      const userRef = this.database.ref(`users/${uid}`);
-      const snapshot = await userRef.once("value");
-      const now = window.firebase.database.ServerValue.TIMESTAMP;
-      const existing = snapshot.val();
-
-      if (existing?.publicId) {
-        await this.database.ref(`publicUsers/${existing.publicId}`).transaction((current) => (
-          current ? current : { uid, createdAt: Date.now() }
-        ));
-        await userRef.child("updatedAt").set(now);
-        await this.database.ref(`publicUsers/${existing.publicId}`).update({
-          uid,
-          updatedAt: now,
-        });
-        return { uid, ...existing, updatedAt: now };
+      const ref = this.database.ref("users/" + uid);
+      const existing = (await ref.once("value")).val();
+      if (existing) return { ...existing, uid };
+      const profile = { ...normalizeProfilePayload(defaultProfile), publicId: "cnm-" + crypto.randomUUID(), updatedAt: window.firebase.database.ServerValue.TIMESTAMP };
+      try{await ref.update(profile);}catch(error){
+        const winner=(await ref.once("value")).val();
+        if(winner?.publicId)return {...winner,uid};
+        throw error;
       }
-
-      const publicId = await this.reservePublicId(uid);
-      const payload = {
-        ...normalizeProfilePayload(existing || defaultProfile),
-        publicId,
-        createdAt: existing?.createdAt || now,
-        updatedAt: now,
-      };
-      await userRef.update(payload);
-      await this.database.ref(`publicUsers/${publicId}`).update({ uid, updatedAt: now });
-      return { uid, ...payload };
+      return { ...profile, uid };
     },
     async saveUserProfile(profile = {}) {
       requireDatabase(this);
-
-      const uid = this.getUid();
-      const payload = {
-        ...normalizeProfilePayload(profile),
-        updatedAt: window.firebase.database.ServerValue.TIMESTAMP,
-      };
-      await this.database.ref(`users/${uid}`).update(payload);
-      return payload;
-    },
-    async cleanupInactiveUsers({ maxAgeMs = inactiveUserMaxAgeMs } = {}) {
-      requireDatabase(this);
-
-      const uid = this.getUid();
-      const cutoff = Date.now() - maxAgeMs;
-      const usersSnapshot = await this.database.ref("users").once("value");
-      const users = usersSnapshot.val() || {};
-      const publicSnapshot = await this.database.ref("publicUsers").once("value");
-      const publicUsers = publicSnapshot.val() || {};
-      const updates = {};
-      let removedCount = 0;
-
-      Object.entries(users).forEach(([userUid, profile]) => {
-        if (userUid === uid) return;
-        const lastSeenAt = Number(profile?.updatedAt || profile?.createdAt || 0);
-        if (lastSeenAt <= 0 || lastSeenAt >= cutoff) return;
-
-        updates[`users/${userUid}`] = null;
-        updates[`userRooms/${userUid}`] = null;
-        if (profile?.publicId) {
-          updates[`publicUsers/${profile.publicId}`] = null;
-        }
-        removedCount += 1;
-      });
-
-      Object.entries(publicUsers).forEach(([publicId, publicUser]) => {
-        const publicUid = publicUser?.uid;
-        if (publicUid && !users[publicUid]) {
-          updates[`publicUsers/${publicId}`] = null;
-        }
-      });
-
-      if (Object.keys(updates).length > 0) {
-        await this.database.ref().update(updates);
-      }
-
-      return { removedCount };
+      if (this.auth.currentUser?.uid !== gameStore.uid) throw new Error("session changed");
+      const prefs = normalizeProfilePayload(profile);
+      if(["star","robot","dino"].includes(prefs.selectedSkin) && !firebaseUserProfile?.claimedSkins?.[prefs.selectedSkin])delete prefs.selectedSkin;
+      await this.database.ref("users/" + this.getUid()).update({ ...prefs, updatedAt: window.firebase.database.ServerValue.TIMESTAMP });
+      return prefs;
     },
     async cleanupUserRooms() {
       requireDatabase(this);
@@ -256,14 +213,11 @@
 
       for (const code of Object.keys(userRooms)) {
         const normalizedCode = String(code || "").trim().toUpperCase();
-        let room = null;
+        let member;
         try {
-          const roomSnapshot = await this.database.ref(`rooms/${normalizedCode}`).once("value");
-          room = roomSnapshot.val();
-        } catch (error) {
-          room = null;
-        }
-        if (!room || !room.players?.[uid]) {
+          member = await this.database.ref("rooms/"+normalizedCode+"/players/"+uid).once("value");
+        } catch { continue; }
+        if (!member.exists()) {
           updates[`userRooms/${uid}/${normalizedCode}`] = null;
           removedCount += 1;
         }
@@ -318,6 +272,7 @@
 
       for (let attempt = 0; attempt < 14; attempt += 1) {
         const code = preferredCode || createRoomCode();
+        await this.database.ref("roomTickets/"+uid).set({code,at:window.firebase.database.ServerValue.TIMESTAMP});
         const roomRef = this.database.ref(`rooms/${code}`);
         const roomPayload = {
           code,
@@ -333,8 +288,10 @@
           autoStartPaused: false,
           createdAt: now,
           updatedAt: now,
+          seats: {0:uid},
           players: {
             [uid]: {
+              seat:"0",
               name: cleanNickname(nickname),
               score: 0,
               status: "준비 전",
@@ -354,7 +311,9 @@
 
         if (result.committed) {
           await this.database.ref(`userRooms/${uid}/${code}`).set({ role: "host", joinedAt: now });
-          return { code, room: result.snapshot.val() };
+          const createdRoom = result.snapshot.val();
+          await this.armRoomDisconnect(code, createdRoom);
+          return { code, room: createdRoom };
         }
 
         if (preferredCode) break;
@@ -379,6 +338,7 @@
 
       for (let attempt = 0; attempt < 14; attempt += 1) {
         const code = createRoomCode();
+        await this.database.ref("roomTickets/"+uid).set({code,at:window.firebase.database.ServerValue.TIMESTAMP});
         const roomRef = this.database.ref(`rooms/${code}`);
         const roomPayload = {
           code,
@@ -399,8 +359,10 @@
           autoStartPaused: false,
           createdAt: now,
           updatedAt: now,
+          seats: {0:uid},
           players: {
             [uid]: {
+              seat:"0",
               name: cleanNickname(nickname),
               score: 0,
               solvedCount: 0,
@@ -426,7 +388,9 @@
 
         if (result.committed) {
           await this.database.ref(`userRooms/${uid}/${code}`).set({ role: "host", joinedAt: now });
-          return { code, room: result.snapshot.val() };
+          const createdRoom = result.snapshot.val();
+          await this.armRoomDisconnect(code, createdRoom);
+          return { code, room: createdRoom };
         }
       }
 
@@ -441,83 +405,24 @@
       const scoreGoal = Math.min(500, Math.max(100, Number(targetScore || 200)));
       const uid = this.getUid();
 
-      try {
-        await this.cleanupStaleRooms({ soloLobbyMaxAgeMs: 2 * 60 * 1000 });
-      } catch (error) {
-        console.warn("자동매칭 전 오래된 방 정리 실패:", error);
-      }
       await this.leaveExistingRooms();
 
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        const queueRef = this.database.ref(`matchQueues/${size}/${scoreGoal}/${roomDifficulty}`);
-        const reservedAt = Date.now();
-        const newCode = createRoomCode();
-        const result = await queueRef.transaction((queue) => {
-          const players = queue?.players || {};
-          const joinedPlayers = { ...players, [uid]: true };
-          const joinedCount = Object.keys(joinedPlayers).length;
-
-          if (queue?.roomCode
-            && Number(queue.playerCount || 0) === size
-            && Number(queue.targetScore || scoreGoal) === scoreGoal
-            && (queue.difficulty || "basic") === roomDifficulty
-            && joinedCount <= size) {
-            return {
-              ...queue,
-              players: joinedPlayers,
-              count: joinedCount,
-              updatedAt: reservedAt,
-            };
+      const pointer = this.database.ref("matchPointers/" + size + "/" + scoreGoal + "/" + roomDifficulty);
+      for (let attempt=0; attempt<3; attempt++) {
+        const active = (await pointer.once("value")).val();
+        if (active) {
+          try { return await this.joinRoom(active,{nickname,skipLeaveExistingRooms:true}); }
+          catch(error) {
+            if (!["room-full","room-not-found","match-started"].includes(error.code)) throw error;
+            // Replace this exact stale or full pointer atomically after creating its successor.
           }
-
-          return {
-            roomCode: newCode,
-            mode,
-            playerCount: size,
-            difficulty: roomDifficulty,
-            targetScore: scoreGoal,
-            creatorUid: uid,
-            players: { [uid]: true },
-            count: 1,
-            createdAt: reservedAt,
-            updatedAt: reservedAt,
-          };
-        });
-
-        const queue = result.snapshot.val() || {};
-        const code = String(queue.roomCode || "").toUpperCase();
-        const isCreator = queue.creatorUid === uid && code === newCode;
-
-        try {
-          const matchResult = isCreator
-            ? await this.createRoom({
-              mode,
-              playerCount: size,
-              nickname,
-              matchmaking: true,
-              difficulty: roomDifficulty,
-              targetScore: scoreGoal,
-              code,
-              skipLeaveExistingRooms: true,
-            })
-            : await this.joinQueuedMatchRoom(code, { nickname });
-
-          const playerTotal = Object.keys(matchResult.room?.players || {}).length;
-          if (playerTotal >= size) {
-            await queueRef.transaction((currentQueue) => (
-              currentQueue?.roomCode === code ? null : currentQueue
-            ));
-          }
-
-          return matchResult;
-        } catch (error) {
-          await queueRef.transaction((currentQueue) => (
-            currentQueue?.roomCode === code ? null : currentQueue
-          ));
-          if (attempt === 4) throw error;
         }
+        const fresh = await this.createRoom({mode,playerCount:size,nickname,matchmaking:true,difficulty:roomDifficulty,targetScore:scoreGoal,skipLeaveExistingRooms:true});
+        const winner = await pointer.transaction(code => !code || code === active ? fresh.code : undefined);
+        if (winner.committed) return fresh;
+        await this.leaveRoom(fresh.code);
+        if (winner.snapshot.val()) return this.joinRoom(winner.snapshot.val(),{nickname,skipLeaveExistingRooms:true});
       }
-
       throw Object.assign(new Error("자동매칭 대기방을 만들지 못했습니다."), { code: "matchmaking-failed" });
     },
     async joinQueuedMatchRoom(code, { nickname }) {
@@ -532,11 +437,12 @@
 
       throw Object.assign(new Error("자동매칭 방을 찾을 수 없습니다."), { code: "room-not-found" });
     },
-    async joinRoom(code, { nickname, skipLeaveExistingRooms = false } = {}) {
+    async joinRoom(code, { nickname, skipLeaveExistingRooms = false, retry = 0 } = {}) {
       requireDatabase(this);
 
       const normalizedCode = String(code || "").trim().toUpperCase();
       const roomRef = this.database.ref(`rooms/${normalizedCode}`);
+      await this.database.ref("roomAdmissions/" + this.getUid()).set({code:normalizedCode,at:window.firebase.database.ServerValue.TIMESTAMP});
       const snapshot = await roomRef.once("value");
 
       if (!snapshot.exists()) {
@@ -551,6 +457,7 @@
       if (!skipLeaveExistingRooms) {
         await this.leaveExistingRooms({ exceptCode: normalizedCode });
       }
+      if(room.matchmaking && room.phase !== "lobby" && !room.players?.[uid])throw Object.assign(new Error("Match in progress"),{code:"match-started"});
       const players = room.players || {};
       const alreadyJoined = Boolean(players[uid]);
       const playerCount = Object.keys(players).length;
@@ -561,7 +468,10 @@
 
       const now = window.firebase.database.ServerValue.TIMESTAMP;
       const isWaitingForNextRound = room.speedrun === true ? false : (room.phase === "playing" || room.phase === "result");
-      await roomRef.child(`players/${uid}`).update({
+      const seat = players[uid]?.seat ?? Array.from({length:room.playerCount},(_,i)=>String(i)).find(i=>!room.players?.[room.seats?.[i]]);
+      if(seat===undefined)throw Object.assign(new Error("Room full"),{code:"room-full"});
+      const player = {
+        seat,
         name: cleanNickname(nickname),
         score: players[uid]?.score || 0,
         solvedCount: players[uid]?.solvedCount || 0,
@@ -578,7 +488,9 @@
         activeRound: isWaitingForNextRound ? Number(room.round || 0) + 1 : Number(room.round || 0),
         waitingNextRound: isWaitingForNextRound,
         joinedAt: players[uid]?.joinedAt || now,
-      });
+      };
+      try { await roomRef.update({["seats/"+seat]:uid,["players/"+uid]:player}); }
+      catch(error) {if(retry<2 && error.code==="PERMISSION_DENIED")return this.joinRoom(code,{nickname,skipLeaveExistingRooms:true,retry:retry+1});throw error;}
       await roomRef.update({ updatedAt: now });
       await this.database.ref(`userRooms/${uid}/${normalizedCode}`).set({
         role: room.hostUid === uid ? "host" : "player",
@@ -586,7 +498,9 @@
       });
 
       const updatedSnapshot = await roomRef.once("value");
-      return { code: normalizedCode, room: updatedSnapshot.val() };
+      const updatedRoom = updatedSnapshot.val();
+      try {await this.armRoomDisconnect(normalizedCode, updatedRoom);}catch(error){throw new Error("Room disconnect registration: "+error.code);}
+      return { code: normalizedCode, room: updatedRoom };
     },
     watchRoom(code, callback) {
       requireDatabase(this);
@@ -625,7 +539,7 @@
       const room = snapshot.val();
       const players = room.players || {};
       const currentPlayer = players[uid] || {};
-      const isHost = room.hostUid === uid || currentPlayer.isHost === true;
+      const isHost = room.hostUid === uid;
 
       if (!isHost) {
         throw Object.assign(new Error("방장만 시작할 수 있습니다."), { code: "not-host" });
@@ -686,7 +600,7 @@
       const room = snapshot.val();
       const players = room.players || {};
       const currentPlayer = players[uid] || {};
-      const isHost = room.hostUid === uid || currentPlayer.isHost === true;
+      const isHost = room.hostUid === uid;
       const playerEntries = Object.entries(players);
       const allReady = playerEntries.length >= 2 && playerEntries.every(([, player]) => (
         player.ready === true || player.status === "준비 완료"
@@ -702,6 +616,7 @@
       const now = window.firebase.database.ServerValue.TIMESTAMP;
       const normalizedType = normalizeSpeedrunType(speedrunType || room.speedrunType);
       const normalizedQuestionCount = normalizeSpeedrunQuestionCount(questionCount || room.questionCount);
+      const normalizedProblemSet = Array.isArray(problemSet) ? problemSet : [];
       const updates = {
         phase: "playing",
         round: Number(room.round || 0) + 1,
@@ -710,9 +625,10 @@
         timeLimit: normalizeSpeedrunTimeLimit(timeLimit),
         questionCount: normalizedQuestionCount,
         targetSolves: normalizedQuestionCount,
-        problemSet: Array.isArray(problemSet) ? problemSet : [],
+        problemSet: normalizedProblemSet,
         progress: null,
         currentIndex: normalizedType === "competitive" ? 0 : null,
+        currentProblem: normalizedType === "competitive" ? normalizedProblemSet[0] || null : null,
         currentProblemStartedAt: normalizedType === "competitive" ? now : null,
         roundState: normalizedType === "competitive" ? "active" : null,
         competitiveClaim: null,
@@ -971,18 +887,29 @@
           || (room.roundState === "active" && (reason === "all-passed" || reason === "timeout"));
         if (!canAdvance) return room;
 
-        const questionCount = normalizeSpeedrunQuestionCount(room.questionCount || room.targetSolves);
+        const targetScore = normalizeSpeedrunQuestionCount(room.questionCount || room.targetSolves);
+        const maxRounds = targetScore * 2;
         const nextIndex = normalizedRound + 1;
         const nextPlayers = {};
         Object.entries(room.players || {}).forEach(([playerUid, player]) => {
           nextPlayers[playerUid] = {
             ...player,
-            status: nextIndex >= questionCount ? "완료" : "도전 중",
+            status: "도전 중",
             passedRound: -1,
           };
         });
 
-        if (nextIndex >= questionCount) {
+        const hasWinner = Object.values(nextPlayers)
+          .some((player) => Number(player.solvedCount || 0) >= targetScore);
+        const reachedRoundLimit = nextIndex >= maxRounds;
+
+        if (hasWinner || reachedRoundLimit) {
+          Object.keys(nextPlayers).forEach((playerUid) => {
+            nextPlayers[playerUid] = {
+              ...nextPlayers[playerUid],
+              status: "완료",
+            };
+          });
           const finalResults = Object.entries(nextPlayers)
             .map(([playerUid, player]) => ({
               id: playerUid,
@@ -1012,10 +939,20 @@
           };
         }
 
+        const problemSet = Array.isArray(room.problemSet)
+          ? room.problemSet
+          : Object.keys(room.problemSet || {})
+            .sort((a, b) => Number(a) - Number(b))
+            .map((key) => room.problemSet[key]);
+        const nextProblem = problemSet.length
+          ? problemSet[nextIndex % problemSet.length]
+          : null;
+
         return {
           ...room,
           players: nextPlayers,
           currentIndex: nextIndex,
+          currentProblem: nextProblem,
           currentProblemStartedAt: Date.now(),
           roundState: "active",
           competitiveClaim: null,
@@ -1088,7 +1025,7 @@
         if (!room) return room;
         const players = room.players || {};
         const currentPlayer = players[uid] || {};
-        const isHost = room.hostUid === uid || currentPlayer.isHost === true;
+        const isHost = room.hostUid === uid;
         const roomRound = Number(room.round || 0);
 
         if (!isHost || roomRound !== normalizedRound) return room;
@@ -1155,7 +1092,7 @@
           || room.phase !== "playing") return room;
         const players = room.players || {};
         const currentPlayer = players[uid] || {};
-        const isHost = room.hostUid === uid || currentPlayer.isHost === true;
+        const isHost = room.hostUid === uid;
         if (!isHost) return room;
 
         const targetSolves = normalizeSpeedrunQuestionCount(room.questionCount || room.targetSolves);
@@ -1207,7 +1144,7 @@
       const room = snapshot.val();
       const players = room.players || {};
       const currentPlayer = players[uid] || {};
-      const isHost = room.hostUid === uid || currentPlayer.isHost === true;
+      const isHost = room.hostUid === uid;
 
       if (!isHost) {
         throw Object.assign(new Error("방장만 다음 문제를 시작할 수 있습니다."), { code: "not-host" });
@@ -1246,6 +1183,7 @@
 
       const normalizedCode = String(code || "").trim().toUpperCase();
       const uid = this.getUid();
+      await this.cancelRoomDisconnect(normalizedCode);
       const roomRef = this.database.ref(`rooms/${normalizedCode}`);
       const snapshot = await roomRef.once("value");
 
@@ -1258,7 +1196,7 @@
       await this.database.ref(`userRooms/${uid}/${normalizedCode}`).remove();
 
       const leavingPlayer = room.players?.[uid] || {};
-      const isHost = room.hostUid === uid || leavingPlayer.isHost === true;
+      const isHost = room.hostUid === uid;
       const isAutoMatch = room.matchmaking === true || String(room.mode || "").includes("자동매칭");
       const remainingPlayers = { ...(room.players || {}) };
       delete remainingPlayers[uid];
@@ -1267,12 +1205,9 @@
       const roomPlayerCount = Math.min(10, Math.max(2, Number(room.playerCount || 2)));
       const roomTargetScore = Math.min(500, Math.max(100, Number(room.targetScore || 200)));
       const roomDifficulty = room.difficulty === "power" ? "power" : "basic";
-      const queuePath = isAutoMatch ? `matchQueues/${roomPlayerCount}/${roomTargetScore}/${roomDifficulty}` : "";
-      const queueSnapshot = queuePath ? await this.database.ref(queuePath).once("value") : null;
-      const queue = queueSnapshot?.val() || {};
-      const queueMatchesRoom = queuePath && String(queue.roomCode || "").toUpperCase() === normalizedCode;
-
-      if (roomPhase === "final") {
+      const queuePath = isAutoMatch ? `matchPointers/${roomPlayerCount}/${roomTargetScore}/${roomDifficulty}` : "";
+      const queueMatchesRoom = queuePath && (await this.database.ref(queuePath).once("value")).val() === normalizedCode;
+      if (roomPhase === "final" && isHost) {
         const updates = {
           [`rooms/${normalizedCode}`]: null,
         };
@@ -1280,8 +1215,7 @@
           updates[queuePath] = null;
         }
         await this.database.ref().update(updates);
-        const deletedSnapshot = await roomRef.once("value");
-        return { removedRoom: !deletedSnapshot.exists() };
+        return { removedRoom: true };
       }
 
       if (isAutoMatch) {
@@ -1289,7 +1223,7 @@
           && roomPlayerCount > 2
           && remainingPlayerIds.length === 1;
         const shouldDeleteAutoRoom = remainingPlayerIds.length <= 1 && !shouldKeepSoloLobby;
-        if (shouldDeleteAutoRoom) {
+        if (shouldDeleteAutoRoom && isHost) {
           const updates = {
             [`rooms/${normalizedCode}`]: null,
           };
@@ -1297,8 +1231,7 @@
             updates[queuePath] = null;
           }
           await this.database.ref().update(updates);
-          const deletedSnapshot = await roomRef.once("value");
-          return { removedRoom: !deletedSnapshot.exists() };
+          return { removedRoom: true };
         }
 
         const nextHostUid = remainingPlayers[room.hostUid]
@@ -1307,17 +1240,14 @@
             .sort((a, b) => Number(remainingPlayers[a]?.joinedAt || 0) - Number(remainingPlayers[b]?.joinedAt || 0))[0];
         const updates = {
           [`rooms/${normalizedCode}/players/${uid}`]: null,
+          [`rooms/${normalizedCode}/seats/${leavingPlayer.seat}`]: null,
           [`rooms/${normalizedCode}/updatedAt`]: window.firebase.database.ServerValue.TIMESTAMP,
         };
         if (isHost) {
           updates[`rooms/${normalizedCode}/hostUid`] = nextHostUid;
           updates[`rooms/${normalizedCode}/phase`] = roomPhase === "lobby" ? "lobby" : room.phase;
         }
-        if (queueMatchesRoom) {
-          updates[`${queuePath}/players/${uid}`] = null;
-          updates[`${queuePath}/count`] = remainingPlayerIds.length;
-          updates[`${queuePath}/updatedAt`] = window.firebase.database.ServerValue.TIMESTAMP;
-        }
+
         if (isHost) {
           remainingPlayerIds.forEach((playerUid) => {
             updates[`rooms/${normalizedCode}/players/${playerUid}/isHost`] = playerUid === nextHostUid;
@@ -1334,6 +1264,7 @@
             .sort((a, b) => Number(remainingPlayers[a]?.joinedAt || 0) - Number(remainingPlayers[b]?.joinedAt || 0))[0];
           const updates = {
             [`rooms/${normalizedCode}/players/${uid}`]: null,
+          [`rooms/${normalizedCode}/seats/${leavingPlayer.seat}`]: null,
             [`rooms/${normalizedCode}/hostUid`]: nextHostUid,
             [`rooms/${normalizedCode}/updatedAt`]: window.firebase.database.ServerValue.TIMESTAMP,
           };
@@ -1345,103 +1276,11 @@
         }
 
         await roomRef.remove();
-        const deletedSnapshot = await roomRef.once("value");
-        return { removedRoom: !deletedSnapshot.exists() };
+        return { removedRoom: true };
       }
 
-      await roomRef.child(`players/${uid}`).remove();
-      const remainingPlayersSnapshot = await roomRef.child("players").once("value");
-      const latestRemainingPlayers = remainingPlayersSnapshot.val() || {};
-
-      if (Object.keys(latestRemainingPlayers).length === 0) {
-        await roomRef.remove();
-        const deletedSnapshot = await roomRef.once("value");
-        return { removedRoom: !deletedSnapshot.exists() };
-      }
-
-      await roomRef.update({ updatedAt: window.firebase.database.ServerValue.TIMESTAMP });
+      await roomRef.update({["players/"+uid]:null,["seats/"+leavingPlayer.seat]:null});
       return { removedRoom: false };
-    },
-    async cleanupStaleRooms({ maxAgeMs = 60 * 60 * 1000, soloLobbyMaxAgeMs = 2 * 60 * 1000 } = {}) {
-      requireDatabase(this);
-
-      const now = Date.now();
-      const roomsRef = this.database.ref("rooms");
-      const snapshot = await roomsRef.once("value");
-      const rooms = snapshot.val() || {};
-      const updates = {};
-      let removedCount = 0;
-
-      Object.entries(rooms).forEach(([code, room]) => {
-        const players = room.players || {};
-        const playerCount = Object.keys(players).length;
-        const updatedAt = Number(room.updatedAt || room.createdAt || 0);
-        const isOld = updatedAt > 0 && now - updatedAt > maxAgeMs;
-        const isEmpty = playerCount === 0;
-        const isExpiredSoloLobby = room.phase === "lobby"
-          && playerCount === 1
-          && updatedAt > 0
-          && now - updatedAt > soloLobbyMaxAgeMs;
-
-        if (isEmpty || isOld || isExpiredSoloLobby) {
-          updates[`rooms/${code}`] = null;
-          removedCount += 1;
-
-          Object.keys(players).forEach((playerUid) => {
-            updates[`userRooms/${playerUid}/${code}`] = null;
-          });
-        }
-      });
-
-      const userRoomsSnapshot = await this.database.ref("userRooms").once("value");
-      const userRooms = userRoomsSnapshot.val() || {};
-      Object.entries(userRooms).forEach(([playerUid, roomMap]) => {
-        Object.keys(roomMap || {}).forEach((code) => {
-          const normalizedCode = String(code || "").trim().toUpperCase();
-          const room = rooms[normalizedCode];
-          if (!room || !room.players?.[playerUid]) {
-            updates[`userRooms/${playerUid}/${normalizedCode}`] = null;
-            removedCount += 1;
-          }
-        });
-      });
-
-      const matchQueuesSnapshot = await this.database.ref("matchQueues").once("value");
-      const matchQueues = matchQueuesSnapshot.val() || {};
-      const inspectMatchQueue = (path, queue, size) => {
-        const code = String(queue?.roomCode || "").toUpperCase();
-        const room = rooms[code];
-        const players = room?.players || {};
-        const queueUpdatedAt = Number(queue?.updatedAt || queue?.createdAt || 0);
-        const isOldQueue = queueUpdatedAt > 0 && now - queueUpdatedAt > maxAgeMs;
-        const isInvalidQueue = updates[`rooms/${code}`] === null
-          || !room
-          || room.phase !== "lobby"
-          || Object.keys(players).length >= Number(room.playerCount || size || 0);
-        if (isOldQueue || isInvalidQueue) {
-          updates[path] = null;
-          removedCount += 1;
-        }
-      };
-
-      Object.entries(matchQueues).forEach(([size, scoreQueues]) => {
-        Object.entries(scoreQueues || {}).forEach(([scoreGoal, queueOrDifficultyQueues]) => {
-          if (queueOrDifficultyQueues?.roomCode) {
-            inspectMatchQueue(`matchQueues/${size}/${scoreGoal}`, queueOrDifficultyQueues, size);
-            return;
-          }
-
-          Object.entries(queueOrDifficultyQueues || {}).forEach(([difficulty, queue]) => {
-            inspectMatchQueue(`matchQueues/${size}/${scoreGoal}/${difficulty}`, queue, size);
-          });
-        });
-      });
-
-      if (removedCount > 0) {
-        await this.database.ref().update(updates);
-      }
-
-      return { removedCount };
     },
   };
 
