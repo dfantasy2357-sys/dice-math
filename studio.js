@@ -453,12 +453,7 @@ function studioRoundLimit() {
   return tutorial ? 0 : current?.limit;
 }
 function studioFastReveal() {
-  return (
-    (current?.kind === "speedrun" && activeIndex > 0) ||
-    tutorial ||
-    gameStore.getItem("motion") === "off" ||
-    matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+  return tutorial || (current?.kind === "speedrun" && activeIndex > 0);
 }
 function studioSolved(elapsed) {
   if (tutorial) {

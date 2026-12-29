@@ -4439,8 +4439,9 @@ function playRollReveal() {
   rollLayer.hidden = false;
 
   const stageRect = rollStage.getBoundingClientRect();
-  const dieSize = 50;
   const wall = 18;
+  const dieSize = Math.min(50, Math.floor((stageRect.width - wall * 2 - 16) / 5));
+  const spacing = Math.min(62, (stageRect.width - wall * 2 - dieSize) / 4);
   const minX = wall;
   const minY = wall;
   const maxX = Math.max(minX, stageRect.width - wall - dieSize);
@@ -4463,7 +4464,7 @@ function playRollReveal() {
     ...game.dice.map((die, index) => ({
       value: die.value,
       tone: "white",
-      ...bounded(minX + (maxX - minX) * (0.16 + index * 0.17), trayY),
+      ...bounded(centerX + (index - 2) * spacing, trayY),
     })),
   ];
 
@@ -4485,6 +4486,7 @@ function playRollReveal() {
     const item = document.createElement("div");
     item.className = `roll-die ${die.tone}`;
     item.textContent = die.value;
+    item.style.width = item.style.height = `${dieSize}px`;
     item.style.setProperty("--x0", `${start.x}px`);
     item.style.setProperty("--y0", `${start.y}px`);
     item.style.setProperty("--x1", `${firstBounce.x}px`);
@@ -4502,7 +4504,7 @@ function playRollReveal() {
   game.rollTimerId = window.setTimeout(() => {
     clearRoll();
     revealRound();
-  }, 1080);
+  }, 1350); // 940ms bounce + six 45ms delays, then a short hold.
 }
 
 function clamp(value, min, max) {

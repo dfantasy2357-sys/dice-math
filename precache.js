@@ -1,7 +1,7 @@
-const CNM_RELEASE="58b496f52db49a46";
+const CNM_RELEASE="88d6352f7e8d6627";
 const CNM_FILES={
   "ad-banner.jpg": "c64d6da03398dd225a5f750b26ed8bb1e6bff121ee8d6f60478e116dedb73d26",
-  "app.js": "c7613db5333d36a22adc62e49c908bd91517e83dc0b6342ab8b8cd7b5e0e0e67",
+  "app.js": "eddd9b44aaa5f6b3ff8cd901e599a1ace32b56a1fb41f5fd3dba36542bc1a1e3",
   "art/arcade.jpg": "e3fe6b2d5b647f9a668731caeed3d99a0472eb10739745c86c94322069c9ae4f",
   "art/arena.jpg": "806a26db195f8a6dd9029a65d42eb96953575d6d3a80ec4ecd30f25cf5a14fa8",
   "art/classic.jpg": "9859d405d041689659ed2b021322f9a7e00340160aa98a5a96bea049da4a16e7",
@@ -20,9 +20,9 @@ const CNM_FILES={
   "manifest.webmanifest": "180b39bef30fc906bc67064b6f68be93b0846f064730b4ab97ea4decd2310c0a",
   "privacy.html": "e21e40e070f615a3cd63e58c10719f91097faa98a719d5651d44eb53de0391f3",
   "rules.js": "92626a94e6cec53098cca325eb89846fdeb0cbb863f49676ad44d7a0f03dde93",
-  "studio.css": "2fd6b5cd8a75b81c73af926cdacf996cb12e47810f2f0a8c9bc457abd15f750f",
-  "studio.js": "c813dbee8a745fe68217b597f28bc4bbf6b5ec7aef1dee5620af62b1f39299c0",
-  "styles.css": "4c9bf3c375c84447901583d2fb3caafb0982dce7accadac8de8177b7a78f6b5c",
+  "studio.css": "d118b42cadf40b83b4fbc43a83b9097e9e8e67bd29c93febc5e859b3fe915954",
+  "studio.js": "3a390b03c42be57b611a19102d6237f844d0b25faa7d3e2065bfd454508e1713",
+  "styles.css": "b2ff555f37ccd7892d73c8e3a7302fa69d6a4fc403c2f7c43b1f4b29886ad23d",
   "vendor/Apache-2.0.txt": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb",
   "vendor/NOTICE.txt": "303bb55149d5b9798732798781fce471f820cfaf66381694120aa6685fe429a1",
   "vendor/firebase-app-compat.js": "d7e73ad203850588e0c95a2b4c026fa49aac4a9b357ca53e1d26d7badc8af816",

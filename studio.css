@@ -398,6 +398,7 @@ button:active {
 .no-motion *,
 .no-motion *::before,
 .no-motion *::after {
+  animation-iteration-count: 1 !important;
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
 }
@@ -411,10 +412,29 @@ button:active {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *, *::before, *::after {
+    animation-iteration-count: 1 !important;
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+  body:not(.no-motion) .roll-die {
+    animation-name: settle-die;
+    animation-duration: 450ms !important;
+    animation-timing-function: ease-out;
+  }
+}
+@keyframes settle-die {
+  from {
+    opacity: 0;
+    transform: translate(var(--x3), calc(var(--y3) - 14px)) rotate(-8deg);
+  }
+  to {
+    opacity: 1;
+    transform: translate(var(--x3), var(--y3));
+  }
+}
+.no-motion .roll-die {
+  animation-delay: 0ms;
 }
 
 .home-header {

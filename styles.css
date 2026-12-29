@@ -180,7 +180,7 @@ button,
 .splash-die {
   width: 58px;
   height: 58px;
-  animation: tumble 1400ms ease-in-out infinite alternate;
+  animation: tumble 1400ms ease-in-out both;
 }
 
 .splash-die:nth-child(odd),
